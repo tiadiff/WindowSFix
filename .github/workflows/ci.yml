@@ -1,0 +1,42 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and publish ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: windows-11-arm
+            rid: win-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check placement policy
+        run: dotnet run --project tests/PlacementTests.csproj -c Release
+      - name: Build standalone executable
+        run: dotnet publish WindowSFix.csproj -c Release -r ${{ matrix.rid }} --self-contained true -warnaserror -o artifacts
+      - name: Verify product metadata
+        shell: pwsh
+        run: |
+          $info = (Get-Item ./artifacts/WindowSFix.exe).VersionInfo
+          if ($info.ProductName -ne 'WindowSFix' -or $info.CompanyName -ne 'tiadiff') {
+            throw 'Missing Windows version information.'
+          }
