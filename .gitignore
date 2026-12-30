@@ -1,0 +1,31 @@
+# Local installations, release bundles and build output
+/.build/
+/artifacts/
+/dist/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.nupkg
+
+# Local IDE and user settings
+.vs/
+.idea/
+*.user
+*.suo
+*.userprefs
+Thumbs.db
+.DS_Store
+
+# Signing material never belongs in the source tree
+*.pfx
+*.p12
+*.snk
+*.key
+*.pem
+*.cer
+*.crt
+.env
+.env.*

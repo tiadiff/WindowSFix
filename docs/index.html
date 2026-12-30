@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WindowSFix — Keep new windows on one monitor in Windows 11</title>
+  <meta name="description" content="Stop Windows apps opening across two monitors with different DPI scaling. A portable tray utility for Windows x64 and ARM64, with a fixed 1080 × 1090 px opening limit.">
+  <meta name="theme-color" content="#071326">
+  <meta name="author" content="tiadiff">
+  <link rel="canonical" href="https://tiadiff.github.io/WindowSFix/">
+  <link rel="icon" type="image/png" href="assets/window-sfix.png">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://tiadiff.github.io/WindowSFix/">
+  <meta property="og:title" content="WindowSFix — Keep new windows on one monitor">
+  <meta property="og:description" content="A portable Windows tray utility for multi-monitor setups with different display scaling. Download for x64 or ARM64.">
+  <meta property="og:image" content="https://tiadiff.github.io/WindowSFix/assets/window-placement.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Before and after: a window spanning displays at 175% and 100% fits on one screen.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "WindowSFix",
+    "operatingSystem": "Windows",
+    "applicationCategory": "UtilitiesApplication",
+    "url": "https://tiadiff.github.io/WindowSFix/",
+    "downloadUrl": "https://github.com/tiadiff/WindowSFix/releases/latest",
+    "screenshot": "https://tiadiff.github.io/WindowSFix/assets/tray-menu.png",
+    "author": {"@type": "Person", "name": "tiadiff", "url": "https://github.com/tiadiff"},
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+  }
+  </script>
+  <style>
+    :root { color-scheme: dark; --text: #eff7ff; --muted: #b7c9df; --green: #62f4cb; --rule: #29415f }
+    * { box-sizing: border-box }
+    body { margin: 0; color: var(--text); background: radial-gradient(ellipse at 85% 20%, #10384a, transparent 48%), #071326;
+           font: 1.05rem/1.6 system-ui, sans-serif; overflow-wrap: anywhere }
+    header, main, footer { width: min(70rem, 90%); margin: auto }
+    header, footer, .brand, .buttons { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem }
+    header, footer { justify-content: space-between; padding: 1.4rem 0; font-size: .95rem }
+    header { border-bottom: 1px solid var(--rule) }
+    .brand { font-size: 1.3rem; font-weight: 750; letter-spacing: -.04em }
+    a { color: var(--green); text-underline-offset: .22em }
+    a:hover { text-decoration-thickness: .16em }
+    a:focus-visible { outline: 3px solid #ffca81; outline-offset: 5px }
+    h1, h2 { line-height: 1.08; letter-spacing: -.045em; margin: 0 0 1.1rem }
+    h1 { font-size: clamp(2.55rem, 5.45vw, 4.7rem); max-width: 14ch; text-wrap: balance }
+    h1 span { color: var(--green) }
+    h2 { font-size: clamp(1.6rem, 3vw, 2.3rem) }
+    p, li, footer { color: var(--muted) }
+    p { margin: 0 0 1.2rem }
+    strong { color: var(--text) }
+    .hero, .how { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 2.3rem; padding: clamp(2.4rem, 6vw, 5.5rem) 0 }
+    .hero p { max-width: 48ch }
+    .buttons { margin: 1.6rem 0 1rem }
+    .buttons a { padding: .85rem 1.2rem; border-radius: .85rem; border: 1px solid var(--green); text-decoration: none; font-weight: 700 }
+    .buttons a:first-child { background: var(--green); color: #072738 }
+    .buttons a:hover { background: var(--text); color: #071326; border-color: var(--text) }
+    .note { font-size: .92rem }
+    figure { margin: 0; text-align: center }
+    figure img { width: 100%; height: auto; border-radius: 1.35rem; border: 1px solid var(--rule); display: block }
+    figcaption { font-size: .9rem; padding: .9rem .5rem 0; color: var(--muted) }
+    .how, .limits, footer { border-top: 1px solid var(--rule) }
+    .how { padding: 3rem 0; grid-template-columns: 1.3fr 1fr }
+    .how img { max-width: 100%; height: auto; justify-self: center; border-radius: .35rem }
+    ol { margin: 0; padding-left: 1.3rem }
+    li { margin: .55rem 0; padding-left: .2rem }
+    li::marker { color: var(--green); font-weight: bold }
+    .limits { padding: 2.7rem 0 1.6rem; display: grid; grid-template-columns: 1fr 1fr; gap: 2rem }
+    .limits h2 { font-size: 1.5rem }
+    @media (max-width: 52rem) {
+      .hero, .how, .limits { grid-template-columns: 1fr; gap: 1.6rem }
+      .hero p, h1 { max-width: none }
+      .hero { padding-bottom: 2.3rem }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="assets/window-sfix.png" width="42" height="42" alt="">WindowSFix</div>
+    <a href="https://github.com/tiadiff/WindowSFix">View on GitHub</a>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Two displays.<br>One <span>whole window.</span></h1>
+        <p>When an app opens across monitors with different scaling, WindowSFix moves it onto the display it overlaps most. No changes to your Windows display settings.</p>
+        <p>New windows are limited to <strong>1080 × 1090 physical pixels</strong>. Resize or maximize them after opening as usual.</p>
+        <div class="buttons">
+          <a href="https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-x64.zip">Download x64</a>
+          <a href="https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-arm64.zip">Download ARM64</a>
+        </div>
+        <p class="note">Portable ZIP · Windows · .NET included<br>Self-signed by tiadiff. <a href="#verify">Verify your download</a></p>
+      </div>
+      <figure>
+        <img src="assets/window-placement.png" width="1280" height="640" alt="A window opening across monitors at 175% and 100% scaling, then placed entirely on the first monitor.">
+        <figcaption>Mixed-DPI placement, before and after (illustration).</figcaption>
+      </figure>
+    </section>
+    <section class="how">
+      <div>
+        <h2>Run it from the tray</h2>
+        <ol>
+          <li>Choose <strong>x64</strong> for Intel or AMD, or <strong>ARM64</strong> for Windows on Arm.</li>
+          <li>Extract the ZIP and run <strong>WindowSFix.exe</strong> as your normal user.</li>
+          <li>Open an app. To stop the utility, right-click the tray icon and choose <strong>Exit WindowSFix</strong>.</li>
+        </ol>
+      </div>
+      <img src="assets/tray-menu.png" width="353" height="128" alt="Screenshot of the tray menu with the opening limit and Exit command.">
+    </section>
+    <section class="limits">
+      <div>
+        <h2>What to expect</h2>
+        <p>WindowSFix reacts to Windows notifications. You may see an app's original position briefly. Protected windows and apps that force their own size may not respond.</p>
+        <p>Snipping Tool overlays are excluded. WindowSFix doesn't read screen pixels or collect telemetry. <a href="https://github.com/tiadiff/WindowSFix/blob/main/VALIDATION.md">See what was tested</a>.</p>
+      </div>
+      <div id="verify">
+        <h2>Check the download</h2>
+        <p>The executables use a self-signed certificate, not a publicly trusted publisher identity. Windows may warn you. No certificate installation is required.</p>
+        <p>Compare the ZIP's SHA-256 with the <a href="https://github.com/tiadiff/WindowSFix/releases/latest/download/SHA256SUMS.txt">published hashes</a> or <a href="https://github.com/tiadiff/WindowSFix#build-and-test">build from source</a>.</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span>© 2026 <a href="https://github.com/tiadiff">tiadiff</a></span>
+    <a href="https://github.com/tiadiff/WindowSFix/releases">Releases</a>
+    <a href="https://github.com/tiadiff/WindowSFix/issues/new?template=window-placement.yml">Report an issue</a>
+  </footer>
+</body>
+</html>

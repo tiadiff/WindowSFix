@@ -1,0 +1,44 @@
+name: Window placement or capture issue
+description: Report an oversized window, a display seam problem, or an affected capture overlay.
+body:
+  - type: markdown
+    attributes:
+      value: Please remove personal details from any screenshots. A layout sketch is enough.
+  - type: input
+    id: version
+    attributes:
+      label: WindowSFix version and architecture
+      placeholder: 1.0.0, x64
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Windows version and affected application
+      placeholder: Windows 11, Snipping Tool
+    validations:
+      required: true
+  - type: textarea
+    id: monitors
+    attributes:
+      label: Display layout, orientation, resolution and scale
+      placeholder: Left portrait 1080 × 1920 at 100%, primary 3840 × 2160 at 175%.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected behavior and actual behavior
+      description: Include whether this happens on open, on restore, after dragging, or in screen selection.
+    validations:
+      required: true
+  - type: dropdown
+    id: without
+    attributes:
+      label: Does this also happen after exiting WindowSFix from the tray?
+      options:
+        - Not tested
+        - 'Yes'
+        - 'No'
+    validations:
+      required: true
