@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 
 namespace WindowSFix;
 
@@ -41,5 +42,19 @@ internal static class WindowPlacement
         int x = Math.Clamp(window.Left, work.Left, work.Right - width);
         int y = Math.Clamp(window.Top, work.Top, work.Bottom - height);
         return new Rectangle(x, y, width, height);
+    }
+
+    // The exact size the first-use cap leaves behind, unless the work area is
+    // so small that an intact window would have the same size.
+    public static bool IsFirstUseLimit(Rectangle window, Rectangle work) =>
+        window.Size != work.Size &&
+        window.Width == Math.Min(MaxWidth, work.Width) &&
+        window.Height == Math.Min(MaxHeight, work.Height);
+
+    // Ignore a few shared pixels, which rounding at mixed scales can cause.
+    public static bool SpansDisplays(Rectangle frame, Rectangle[] displays)
+    {
+        frame.Inflate(-8, -8);
+        return displays.Count(display => display.IntersectsWith(frame)) > 1;
     }
 }

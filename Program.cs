@@ -16,7 +16,7 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
-        using var instance = new Mutex(false, @"Local\WindowSFix", out bool first);
+        using var instance = OpenInstanceMutex(out bool first);
         if (!first)
             return 0;
 
@@ -38,6 +38,8 @@ internal static class Program
             return 1;
         }
 
+        AllowTaskbarCreated();
+        using var repair = new PanelRepair();
         using var stream = typeof(Program).Assembly.GetManifestResourceStream("WindowSFix.ico")!;
         using var trayIcon = new Icon(stream, SystemInformation.SmallIconSize);
         using var glyph = trayIcon.ToBitmap();
@@ -52,6 +54,20 @@ internal static class Program
         };
         Application.Run();
         return 0;
+    }
+
+    private static Mutex? OpenInstanceMutex(out bool first)
+    {
+        try
+        {
+            return new Mutex(false, @"Local\WindowSFix", out first);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The running instance was started as administrator.
+            first = false;
+            return null;
+        }
     }
 
     internal static ContextMenuStrip CreateTrayMenu(Font titleFont, Image glyph)
@@ -152,15 +168,19 @@ internal sealed class WindowWatcher : IDisposable
         Subscribe(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
 
         // Observe already open windows so closing one also saves its size.
-        // Never move or resize them merely because the utility was started.
+        // Leave them alone unless they are split between displays, for example
+        // because an app started earlier at sign-in.
+        Rectangle[] displays = Screen.AllScreens.Select(screen => screen.Bounds).ToArray();
         EnumWindows((hwnd, _) =>
         {
             if (IsWindowVisible(hwnd) && !IsCloaked(hwnd) &&
-                IsAppWindow(hwnd, out string? key) && key != null)
+                IsAppWindow(hwnd, out string? key))
             {
                 var existing = new State(key, null, opening: false);
                 existing.Observe(hwnd);
                 windows.TryAdd(hwnd, existing);
+                if (WindowPlacement.SpansDisplays(VisibleFrame(hwnd), displays))
+                    Check(hwnd, existing);
             }
             return true;
         }, 0);

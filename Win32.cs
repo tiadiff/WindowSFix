@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -44,7 +45,8 @@ internal static class Win32
         {
             using var owner = Process.GetProcessById(pid);
             string processName = owner.ProcessName;
-            if (WindowPolicy.IsCaptureHost(processName))
+            if (WindowPolicy.IsCaptureHost(processName) ||
+                WindowPolicy.IsShellSurface(processName, ImagePath(pid), windowClass, style))
                 return false;
             if (identify && WindowPolicy.CanRemember(style, extra, GetWindow(hwnd, GW_OWNER) != 0, windowClass))
                 key = WindowHistory.Key(processName, windowClass);
@@ -151,6 +153,63 @@ internal static class Win32
         return SetWindowPlacement(hwnd, ref placement);
     }
 
+    internal static int ExplorerProcessId()
+    {
+        nint taskbar = FindWindowExW(0, 0, "Shell_TrayWnd", null);
+        return taskbar != 0 && GetWindowThreadProcessId(taskbar, out int pid) != 0 ? pid : 0;
+    }
+
+    // EnumWindows does not report Start and Search, so walk the top-level list.
+    // Collect first: ending a host would invalidate the handle to continue from.
+    internal static List<(int Owner, bool Clipped)> FindCoreWindows()
+    {
+        var found = new List<(int, bool)>();
+        nint hwnd = 0;
+        while ((hwnd = FindWindowExW(0, hwnd, WindowPolicy.CoreWindowClass, null)) != 0)
+        {
+            if (!GetWindowRect(hwnd, out Rect bounds) ||
+                GetWindowThreadProcessId(hwnd, out int pid) == 0 || pid <= 0)
+                continue;
+            nint monitor = MonitorFromRect(ref bounds, MONITOR_DEFAULTTONEAREST);
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            bool clipped = monitor != 0 && GetMonitorInfoW(monitor, ref info) &&
+                WindowPlacement.IsFirstUseLimit(bounds.ToRectangle(), info.Work.ToRectangle());
+            found.Add((pid, clipped));
+        }
+        return found;
+    }
+
+    // The outer rectangle includes invisible resize borders, which can reach a
+    // neighboring display when the visible window does not.
+    internal static Rectangle VisibleFrame(nint hwnd) =>
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out Rect frame, Marshal.SizeOf<Rect>()) == 0 ||
+        GetWindowRect(hwnd, out frame)
+            ? frame.ToRectangle()
+            : Rectangle.Empty;
+
+    // Explorer has no administrator rights. When WindowSFix does, Windows drops
+    // the message that tells the tray icon to return after an Explorer restart.
+    internal static void AllowTaskbarCreated() =>
+        ChangeWindowMessageFilter(RegisterWindowMessageW("TaskbarCreated"), MSGFLT_ADD);
+
+    // Unlike Process.MainModule, this also works for protected processes.
+    private static string? ImagePath(int pid)
+    {
+        nint process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == 0)
+            return null;
+        try
+        {
+            var path = new StringBuilder(1024);
+            int length = path.Capacity;
+            return QueryFullProcessImageNameW(process, 0, path, ref length) ? path.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
     internal const uint EVENT_OBJECT_CREATE = 0x8000, EVENT_OBJECT_DESTROY = 0x8001,
         EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003,
         EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_OBJECT_UNCLOAKED = 0x8018,
@@ -162,6 +221,8 @@ internal static class Win32
     private const int SW_SHOWMAXIMIZED = 3;
     private const uint GW_OWNER = 4, WPF_ASYNCWINDOWPLACEMENT = 4;
     private const uint GA_ROOT = 2, DWMWA_CLOAKED = 14, MONITOR_DEFAULTTONEAREST = 2;
+    private const uint DWMWA_EXTENDED_FRAME_BOUNDS = 9, MSGFLT_ADD = 1;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const uint WS_CHILD = 0x40000000, WS_CAPTION = 0x00C00000,
         WS_THICKFRAME = 0x00040000, WS_SYSMENU = 0x00080000,
         WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_APPWINDOW = 0x00040000;
@@ -234,8 +295,29 @@ internal static class Win32
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetClassNameW(nint hwnd, StringBuilder name, int count);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint FindWindowExW(nint parent, nint after, string? windowClass, string? title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint RegisterWindowMessageW(string name);
+
+    [DllImport("user32.dll")]
+    private static extern bool ChangeWindowMessageFilter(uint message, uint action);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint OpenProcess(uint access, bool inherit, int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool QueryFullProcessImageNameW(nint process, uint flags, StringBuilder path, ref int length);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(nint handle);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint hwnd, uint attribute, out uint value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, uint attribute, out Rect value, int size);
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint hwnd, out Rect rect);

@@ -73,6 +73,60 @@ if (WindowPolicy.IsCaptureHost("SnippingToolbox") || WindowPolicy.IsCaptureHost(
     throw new Exception("Do not exclude normal applications by partial name.");
 Console.WriteLine("All 12 capture policy cases passed.");
 
+// Windows 11 26H2: Start fills the work area and Search opened at 1502 × 1558.
+// Both were shrunk to the first-use limit, which moved or hid their content.
+const string core = WindowPolicy.CoreWindowClass;
+const uint panelStyle = 0x94000000, appStyle = 0x14CF0000;
+string windowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+string panelImage = Path.Combine(windowsFolder, "SystemApps", "NewPanel_cw5n1h2txyewy", "NewPanelHost.exe");
+string lookalikeImage = Path.Combine(windowsFolder, "SystemAppsTools", "Editor.exe");
+foreach (var (process, image, windowClass, style) in new (string, string?, string, uint)[]
+{
+    ("StartMenuExperienceHost", null, core, panelStyle),
+    ("SearchHost", null, core, panelStyle),
+    ("NewPanelHost", panelImage, "XamlWindow", panelStyle),
+    ("NewPanelHost", panelImage.ToUpperInvariant(), "XamlWindow", appStyle),
+    ("SHELLHOST", null, "ControlCenterWindow", panelStyle),
+    ("explorer", null, "XamlExplorerHostIslandWindow", panelStyle),
+    ("explorer", null, "ApplicationFrameWindow", 0x940B0000)
+})
+{
+    if (!WindowPolicy.IsShellSurface(process, image, windowClass, style))
+        throw new Exception($"Shell surface not excluded: {process}, {windowClass}.");
+}
+if (WindowPolicy.IsShellSurface("explorer", null, "CabinetWClass", appStyle) ||
+    WindowPolicy.IsShellSurface("ApplicationFrameHost", null, "ApplicationFrameWindow", appStyle) ||
+    WindowPolicy.IsShellSurface("Editor", lookalikeImage, "AppWindow", panelStyle) ||
+    WindowPolicy.IsShellSurface("ShellHostTool", null, "AppWindow", panelStyle))
+    throw new Exception("File Explorer and ordinary applications must stay managed.");
+
+var start = new Rectangle(0, 0, 3840, 2476);
+var clipped = WindowPlacement.Calculate(start, primary, desktop, true);
+if (!WindowPlacement.IsFirstUseLimit(clipped, desktop) ||
+    !WindowPlacement.IsFirstUseLimit(new(0, 0, 1080, 1032), new(0, 0, 1920, 1032)) ||
+    WindowPlacement.IsFirstUseLimit(start, desktop) ||
+    WindowPlacement.IsFirstUseLimit(new(0, 918, 1502, 1558), desktop) ||
+    WindowPlacement.IsFirstUseLimit(new(0, 0, 1024, 720), new(0, 0, 1024, 720)))
+    throw new Exception("A clipped Start or Search window must be told apart from an intact one.");
+
+if (!WindowPolicy.CanRestartPanel("StartMenuExperienceHost") || !WindowPolicy.CanRestartPanel("searchhost") ||
+    WindowPolicy.CanRestartPanel("TextInputHost") || WindowPolicy.CanRestartPanel("explorer"))
+    throw new Exception("Only the Start and Search hosts may be restarted.");
+Console.WriteLine("All 20 shell panel cases passed.");
+
+// A window left between two displays before WindowSFix started, and the place
+// it moves to. Windows on one display, or only partly off-screen, stay put.
+Rectangle[] displays = [primary, left, right];
+var split = new Rectangle(-200, 1212, 336, 455);
+if (!WindowPlacement.SpansDisplays(split, displays) ||
+    !WindowPlacement.SpansDisplays(new(3700, 600, 900, 700), displays) ||
+    WindowPlacement.SpansDisplays(WindowPlacement.Calculate(split, left, left, false), displays) ||
+    WindowPlacement.SpansDisplays(new(-670, 1212, 336, 455), displays) ||
+    WindowPlacement.SpansDisplays(new(-5, 600, 900, 700), displays) ||
+    WindowPlacement.SpansDisplays(new(3000, 2300, 700, 600), displays))
+    throw new Exception("Only a window split between displays may move when WindowSFix starts.");
+Console.WriteLine("All 6 split window cases passed.");
+
 var large = new SavedWindow(1840, 1320, false);
 var compact = new SavedWindow(670, 540, false);
 var zoomed = new SavedWindow(1520, 1300, true);

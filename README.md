@@ -11,7 +11,7 @@
 ## Get started
 
 1. Choose **x64** for most Intel and AMD PCs, or **ARM64** for Windows on Arm. Not sure? Check **Settings → System → About → System type**.
-2. Extract the ZIP to a folder you want to keep. Run **WindowSFix.exe** as your regular user. The .NET runtime is included. No installer or administrator access is needed.
+2. Extract the ZIP to a folder you want to keep. Run **WindowSFix.exe** as your regular user. The .NET runtime is included and there is no installer. Administrator access is needed only for [administrator apps](#administrator-apps).
 3. Resize an app window or maximize it, then close and reopen it. WindowSFix runs in the notification area. Right-click its icon to see the current behavior or choose **Exit WindowSFix**.
 
 <img src="docs/assets/tray-menu.png" width="348" alt="WindowSFix tray menu showing version 1.1.0, size memory, the first-use limit and Exit WindowSFix.">
@@ -22,13 +22,15 @@
 
 | When | What WindowSFix does |
 | --- | --- |
-| You start WindowSFix | Leaves your existing desktop layout alone. It observes existing windows so their sizes can be remembered when you close them. |
+| You start WindowSFix | Leaves windows that fit on one display where they are, and observes them so their sizes can be remembered when you close them. A window split between displays moves onto one. |
 | An app opens | Chooses the display with the largest overlap **before** resizing, or the nearest display if the saved position is off-screen. |
 | No size is saved | The first-use limit is **1080 pixels wide and 1090 pixels high**. Each axis is capped independently; smaller windows stay small. An initial maximized window is restored before fitting. |
 | You close or hide a resizable main window | Records the last normal outer dimensions and whether the window was maximized. Closing while minimized keeps the last visible state. Dialogs, tool windows and transient overlays do not overwrite it. |
 | You reopen it | Restores the saved size, even above the first-use limit, or maximizes it again. A smaller monitor can limit the restored dimensions. The app still chooses its opening monitor. |
 | You move or resize a window | Lets you drag across displays, then fits a straddling window to one display on release. The opening size cap does not permanently restrict manual resizing. |
 | You press **Print Screen** or **Win + Shift + S** | Leaves Windows Snipping Tool and its full-display selection overlays alone. |
+| You open **Start**, **Search** or another Windows panel | Leaves it alone, because Windows sizes these panels itself. File Explorer folder windows are handled like any other app window. |
+| An earlier version left Start or Search clipped | Repairs them when it starts by restarting only their two Windows processes. If they still do not work after 30 seconds, it asks whether to restart Windows Explorer. Explorer restarts only if you choose **Yes**. |
 
 Sizes are measured in **physical pixels**, not scaled desktop units. When several windows share the same application and window class, the last one closed wins. Size memory is not per document. WindowSFix cannot recover sizes from before it started observing a window.
 
@@ -37,8 +39,14 @@ The portable app stores preferences in `WindowSFix.state.json` beside the execut
 ## Compatibility and privacy
 
 - Windows desktop, tested on Windows 11 x64. The ARM64 build targets Windows on Arm. [Validation details](VALIDATION.md) distinguish physical tests from automated builds.
-- Window notifications are asynchronous. A window may appear briefly in its original position. Apps with their own placement rules, elevated windows and protected system surfaces may resist correction. WindowSFix does not keep forcing a size indefinitely.
+- Window notifications are asynchronous. A window may appear briefly in its original position. Apps with their own placement rules may resist correction. WindowSFix does not keep forcing a size indefinitely.
 - The local history contains a hash of the process name and window class, width, height and a maximized flag. No document titles, paths or screen contents are saved. The app does not record keystrokes or send telemetry.
+
+### Administrator apps
+
+Windows does not let a regular program move the windows of apps that run as administrator. To include them, run WindowSFix as administrator too. To start it that way when you sign in, create a task in **Task Scheduler** that runs `WindowSFix.exe` at log on with **Run with highest privileges**, and use it instead of the startup shortcut.
+
+Keep the program in a folder that only administrators can change, such as a subfolder of `C:\Program Files`. Otherwise another program could replace it and gain the same rights.
 
 ### Verify a download
 
