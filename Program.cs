@@ -118,6 +118,11 @@ internal sealed class WindowWatcher : IDisposable
         public SavedWindow? LastVisible, DragStart;
         public bool Resized, Hidden, KeepSize;
 
+        // The size and the display when nothing was left to correct, and the size
+        // to return to after a smaller display made the window shrink.
+        public SavedWindow? Stable, Wanted, Restore;
+        public nint Display;
+
         public bool FirstDisplay = opening;
         public bool Settled;
         public bool Moving;
@@ -163,14 +168,18 @@ internal sealed class WindowWatcher : IDisposable
         public bool IsReused(SavedWindow? shown) =>
             Hidden && shown is { } now && LastVisible is { } last && !now.SameSize(last);
 
-        // Moving to a display with another scale is not a new size.
         public void EndDrag(nint hwnd)
         {
             Observe(hwnd);
-            if (DragStart is { } before && LastVisible is { } after && !before.SameSize(after))
+            // On the way to another display, Windows or the app can change the size.
+            // Snapping a window does so too. Neither is a size the user chose.
+            bool moved = Display != 0 && Display != DisplayOf(hwnd);
+            if (!moved && !IsSnapped(hwnd) &&
+                DragStart is { } before && LastVisible is { } after && !before.SameSize(after))
             {
                 Resized = true;
                 KeepSize = false;
+                Wanted = null;
             }
             DragStart = null;
         }
@@ -210,6 +219,8 @@ internal sealed class WindowWatcher : IDisposable
                 var existing = new State(identity, opening: false);
                 existing.Observe(hwnd);
                 existing.Initial = existing.LastVisible;
+                existing.Stable = existing.LastVisible;
+                existing.Display = DisplayOf(hwnd);
                 windows.TryAdd(hwnd, existing);
                 if (WindowPlacement.SpansDisplays(VisibleFrame(hwnd), displays))
                     Check(hwnd, existing);
@@ -366,6 +377,14 @@ internal sealed class WindowWatcher : IDisposable
             }
         }
 
+        // Windows places a snapped window itself, with its borders off-screen.
+        if (IsSnapped(hwnd))
+        {
+            state.Settled = true;
+            state.EndOpening();
+            return;
+        }
+
         // Catch late changes during startup, then stop fighting apps that
         // continually reset their own geometry.
         if (now - state.LastRequest > 2000)
@@ -373,13 +392,46 @@ internal sealed class WindowWatcher : IDisposable
         if (state.Requests >= 4)
         {
             if (!state.Opening)
+            {
+                state.Restore = null;
                 return;
+            }
             // The app insists on its size, for example a minimum. Accept it and
             // only keep the window on one display.
             state.KeepSize = true;
         }
 
-        bool requested = Fit(hwnd, state.Opening, state.Saved, state.Limit, state.KeepSize, state.Dialog);
+        // On another display a window keeps the size it had, as far as it fits.
+        nint display = DisplayOf(hwnd);
+        bool sameDisplay = state.Display == 0 || state.Display == display;
+        if (!sameDisplay && !state.Resized)
+        {
+            state.Wanted ??= state.Stable;
+            state.Restore = state.Wanted;
+        }
+        state.Display = display;
+        bool returning = !state.Opening && state.Restore != null && !IsZoomed(hwnd);
+        SavedWindow? size = state.Opening ? state.Saved : returning ? state.Restore : null;
+
+        bool requested = Fit(hwnd, state.Opening || returning, size, state.Opening ? state.Limit : null,
+            state.KeepSize, state.Dialog, out ShrunkWindow? shrunk);
+        if (shrunk is { } fitted)
+        {
+            state.Wanted = fitted.Wanted;
+            // An app that saves its own size will open at the smaller one.
+            if (state.Key is { } shrunkKey)
+                history.Remember(shrunkKey, fitted.Actual, fitted.Wanted);
+        }
+        if (!requested)
+        {
+            // Back at its former size, or changed by its app in the meantime.
+            bool changed = sameDisplay && state.Stable is { } stable &&
+                state.LastVisible is { } visible && !visible.SameSize(stable);
+            if (shrunk == null && (returning || changed))
+                state.Wanted = null;
+            state.Restore = null;
+            state.Stable = state.LastVisible;
+        }
         state.Settled = !requested;
         if (requested)
         {
@@ -412,6 +464,9 @@ internal sealed class WindowWatcher : IDisposable
         bool toggled = state.Initial is { } initial && initial.Maximized != last.Maximized;
         if (!state.Resized && !toggled)
             return;
+        // Maximized on a smaller display: keep the size from before it shrank.
+        if (state.Wanted is { } wanted)
+            last = wanted with { Maximized = last.Maximized };
 
         history.Remember(key, state.Opened, last);
         state.Resized = false;

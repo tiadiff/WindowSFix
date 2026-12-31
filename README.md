@@ -14,7 +14,7 @@
 2. Extract the ZIP to a folder you want to keep. Run **WindowSFix.exe** as your regular user. The .NET runtime is included and there is no installer. Administrator access is needed only for [administrator apps](#administrator-apps).
 3. Resize an app window or maximize it, then close and reopen it. WindowSFix runs in the notification area. Right-click its icon to see the current behavior or choose **Exit WindowSFix**.
 
-<img src="docs/assets/tray-menu.png" width="462" alt="WindowSFix tray menu showing version 1.1.1, size memory, the first-use limit and Exit WindowSFix.">
+<img src="docs/assets/tray-menu.png" width="462" alt="WindowSFix tray menu showing version 1.1.2, size memory, the first-use limit and Exit WindowSFix.">
 
 **Optional startup:** Press **Win + R**, enter `shell:startup` and put a **shortcut** to the executable there. The download does not enable startup automatically. To remove it, exit the app, remove the shortcut if you created one, and delete the extracted folder.
 
@@ -28,7 +28,8 @@
 | A dialog, fixed-size window or full-screen game opens for the first time | Keeps the size its app chose. Only a resizable dialog that is larger than the display becomes smaller. |
 | You resize, maximize or restore any window, including dialogs such as **Save as** | Records its normal outer dimensions and whether it is maximized. Windows you did not change do not affect what is saved. |
 | You reopen it | Restores the size you chose for that kind of window, even above the first-use limit, or maximizes it again. A dialog keeps its center. A smaller monitor can limit the restored dimensions. The app still chooses its opening monitor. |
-| You move or resize a window | Lets you drag across displays, then fits a straddling window to one display on release. The opening size cap does not permanently restrict manual resizing. |
+| You move or resize a window | Lets you drag across displays, then fits a straddling window to one display on release. If a smaller display makes a window shrink, it returns to its former size on a display with more room. The opening size cap does not permanently restrict manual resizing. |
+| You snap a window to part of the display | Leaves it where Windows placed it and does not save that size. |
 | You press **Print Screen** or **Win + Shift + S** | Leaves Windows Snipping Tool and its full-display selection overlays alone. |
 | You open **Start**, **Search** or another Windows panel | Leaves it alone, because Windows sizes these panels itself. File Explorer folder windows are handled like any other app window. |
 | An earlier version left Start or Search clipped | Repairs them when it starts by restarting only their two Windows processes. If they still do not work after 30 seconds, it asks whether to restart Windows Explorer. Explorer restarts only if you choose **Yes**. |

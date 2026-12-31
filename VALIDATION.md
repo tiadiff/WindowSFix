@@ -10,9 +10,20 @@ Run `dotnet run --project tests/PlacementTests.csproj -c Release` with the .NET 
 - 20 shell-panel checks cover Start, Search and other Windows panels, File Explorer and ordinary windows that must stay managed, and telling a clipped panel from an intact one.
 - 6 split-window checks cover which windows may move when WindowSFix starts.
 - 7 display-scale checks cover the first-use limit, saved sizes and dialogs at 100% and 175%. 4 fixed-size window checks cover windows that may move but must not be cut, including a full-screen game.
+- 3 display change checks cover the size a window returns to after a smaller display made it shrink.
 - Size-memory checks cover larger and smaller saved windows, separate sizes for windows of the same class, dialogs recognized by title, apps that restore their own size, fitting a saved size on a different monitor, stable application identity, file reload, preferences from 1.1.0 and recovery from damaged preferences files.
 
 The [Windows workflow](https://github.com/tiadiff/WindowSFix/actions/workflows/ci.yml) runs these checks and builds the standalone x64 and ARM64 packages. It does not sign releases or automate a user's desktop.
+
+## Moving between displays in 1.1.2
+
+With 1.1.1, a 2400 × 1400 window moved from the 175% display to a 100% portrait display and back returned at 1890 × 1400. A window 1800 pixels high, moved from the portrait display to the primary one and back, returned at 1415.
+
+With 1.1.2 both returned to their former size within a pixel. This also worked when the window moved without a drag, as with keyboard shortcuts, and when it was closed on the smaller display and reopened on the larger one. A window resized on the smaller display, or changed there by its app, kept the new size. Moving a window without shrinking it saved nothing.
+
+The qBittorrent window for adding a torrent, which 1.1.0 had opened squashed, opened at the size that qBittorrent had saved. The checks for 1.1.1 below were repeated.
+
+Snapped windows are recognized with a Windows function. That path was reviewed but not tested with a snapped window.
 
 ## Window sizes in 1.1.1
 

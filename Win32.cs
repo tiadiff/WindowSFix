@@ -11,6 +11,9 @@ namespace WindowSFix;
 // The key is null if the user cannot resize the window.
 internal readonly record struct WindowIdentity(string? Key, bool Dialog);
 
+// A size that a display cannot hold and what is left of it, at 100% scale.
+internal readonly record struct ShrunkWindow(SavedWindow Wanted, SavedWindow Actual);
+
 internal static class Win32
 {
     internal static bool IsAppWindow(nint hwnd, out WindowIdentity identity, bool identify = true)
@@ -70,6 +73,22 @@ internal static class Win32
 
     internal static nint RootWindow(nint hwnd) => GetAncestor(hwnd, GA_ROOT);
 
+    internal static nint DisplayOf(nint hwnd) =>
+        GetWindowRect(hwnd, out Rect bounds) ? MonitorFromRect(ref bounds, MONITOR_DEFAULTTONEAREST) : 0;
+
+    internal static bool IsSnapped(nint hwnd)
+    {
+        try
+        {
+            return IsWindowArranged(hwnd);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Available since Windows 10 version 1903.
+            return false;
+        }
+    }
+
     private static string Title(nint hwnd)
     {
         var title = new StringBuilder(256);
@@ -114,9 +133,10 @@ internal static class Win32
 
     // PerMonitorV2 keeps outer window bounds in physical pixels. The saved size and
     // the limit are at 100% scale and follow the display where the window opens.
-    internal static bool Fit(nint hwnd, bool opening, SavedWindow? saved = null,
-        SavedWindow? limit = null, bool keepSize = false, bool centered = false)
+    internal static bool Fit(nint hwnd, bool opening, SavedWindow? saved, SavedWindow? limit,
+        bool keepSize, bool centered, out ShrunkWindow? shrunk)
     {
+        shrunk = null;
         // A delayed retry must not resize a repurposed window or a recycled HWND.
         if (!IsAppWindow(hwnd, out _, identify: false) || IsIconic(hwnd))
             return false;
@@ -144,14 +164,18 @@ internal static class Win32
         Rectangle bounds = info.Bounds.ToRectangle();
         Rectangle work = info.Work.ToRectangle();
         double scale = DisplayScale(monitor);
+        var current = new SavedWindow(window.Width, window.Height, false).Scaled(1 / scale);
+        SavedWindow wanted = WindowPlacement.Wanted(current, saved, limit);
         // Do not correct a difference that comes only from rounding.
-        if (saved is { } known &&
-            known.SameSize(new SavedWindow(window.Width, window.Height, false).Scaled(1 / scale)))
+        if (saved is { } known && known.SameSize(current))
             saved = limit = null;
         // Cutting a window that the user cannot resize would hide content for good.
         bool resizable = !keepSize && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0;
         Rectangle target = WindowPlacement.Calculate(window, bounds, work, opening,
             saved?.Scaled(scale), limit?.Scaled(scale), resizable, centered);
+        var actual = new SavedWindow(target.Width, target.Height, wanted.Maximized).Scaled(1 / scale);
+        if (resizable && !actual.SameSize(wanted))
+            shrunk = new ShrunkWindow(wanted, actual);
         // Applying the normal size and SW_SHOWMAXIMIZED in one asynchronous
         // request can leave a zoomed frame at normal dimensions. First confirm
         // the resize on a later event, then ask Windows to maximize it.
@@ -321,6 +345,9 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     internal static extern bool IsZoomed(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowArranged(nint hwnd);
 
     [DllImport("user32.dll")]
     private static extern nint GetAncestor(nint hwnd, uint flags);

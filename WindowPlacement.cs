@@ -60,6 +60,16 @@ internal static class WindowPlacement
         window.Width == Math.Min(MaxWidth, work.Width) &&
         window.Height == Math.Min(MaxHeight, work.Height);
 
+    // The size a window should have before the display restricts it, at 100% scale.
+    public static SavedWindow Wanted(SavedWindow current, SavedWindow? saved, SavedWindow? limit) =>
+        saved ?? (limit is { } most
+            ? current with
+            {
+                Width = Math.Min(current.Width, most.Width),
+                Height = Math.Min(current.Height, most.Height)
+            }
+            : current);
+
     // Ignore a few shared pixels, which rounding at mixed scales can cause.
     public static bool SpansDisplays(Rectangle frame, Rectangle[] displays)
     {

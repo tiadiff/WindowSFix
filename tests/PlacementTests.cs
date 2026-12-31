@@ -179,6 +179,14 @@ if (Place(new(300, 300, 1400, 1200), primary, desktop) != new Rectangle(300, 300
     throw new Exception("Fixed-size and full-screen windows must keep their size.");
 Console.WriteLine("All 4 fixed-size window cases passed.");
 
+// What a window should measure before a smaller display makes it shrink.
+var natural = new SavedWindow(1371, 800, false);
+if (WindowPlacement.Wanted(natural, null, null) != natural ||
+    WindowPlacement.Wanted(natural, null, firstUse) != new SavedWindow(1080, 800, false) ||
+    WindowPlacement.Wanted(natural, large, firstUse) != large)
+    throw new Exception("The size to return to must be the one before the display restricted it.");
+Console.WriteLine("All 3 display change cases passed.");
+
 // 0x96CC02C4 / 0x10101 is the Windows "Save as" dialog.
 if (!WindowPolicy.CanRemember(0x14CF0000, 0x100) || !WindowPolicy.CanRemember(0x96CC02C4, 0x10101) ||
     !WindowPolicy.CanRemember(0x14CF0000, 0x80) || WindowPolicy.CanRemember(0x14CF0000, 0x08000000) ||

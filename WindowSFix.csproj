@@ -8,7 +8,7 @@
     <Company>tiadiff</Company>
     <Authors>tiadiff</Authors>
     <Copyright>Copyright © 2026 tiadiff</Copyright>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RepositoryUrl>https://github.com/tiadiff/WindowSFix</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
