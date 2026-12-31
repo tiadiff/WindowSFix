@@ -1,6 +1,6 @@
 # WindowSFix
 
-**Reopen windows at the size you left them, on one monitor.** WindowSFix remembers the last size of each type of resizable app window. It works across mixed-DPI displays without changing Windows scaling. [Project website](https://tiadiff.github.io/WindowSFix/)
+**Reopen windows at the size you left them, on one monitor.** WindowSFix remembers the size you give to each kind of resizable window, including dialogs. It works across mixed-DPI displays without changing Windows scaling. [Project website](https://tiadiff.github.io/WindowSFix/)
 
 **[Download for Windows x64](https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-x64.zip)** · **[Windows ARM64](https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-arm64.zip)** · [Release notes and checksums](https://github.com/tiadiff/WindowSFix/releases/latest)
 
@@ -14,7 +14,7 @@
 2. Extract the ZIP to a folder you want to keep. Run **WindowSFix.exe** as your regular user. The .NET runtime is included and there is no installer. Administrator access is needed only for [administrator apps](#administrator-apps).
 3. Resize an app window or maximize it, then close and reopen it. WindowSFix runs in the notification area. Right-click its icon to see the current behavior or choose **Exit WindowSFix**.
 
-<img src="docs/assets/tray-menu.png" width="348" alt="WindowSFix tray menu showing version 1.1.0, size memory, the first-use limit and Exit WindowSFix.">
+<img src="docs/assets/tray-menu.png" width="462" alt="WindowSFix tray menu showing version 1.1.1, size memory, the first-use limit and Exit WindowSFix.">
 
 **Optional startup:** Press **Win + R**, enter `shell:startup` and put a **shortcut** to the executable there. The download does not enable startup automatically. To remove it, exit the app, remove the shortcut if you created one, and delete the extracted folder.
 
@@ -22,17 +22,18 @@
 
 | When | What WindowSFix does |
 | --- | --- |
-| You start WindowSFix | Leaves windows that fit on one display where they are, and observes them so their sizes can be remembered when you close them. A window split between displays moves onto one. |
+| You start WindowSFix | Leaves windows that fit on one display as they are, and observes them so that a size you choose later can be remembered. A window split between displays moves onto one. |
 | An app opens | Chooses the display with the largest overlap **before** resizing, or the nearest display if the saved position is off-screen. |
-| No size is saved | The first-use limit is **1080 pixels wide and 1090 pixels high**. Each axis is capped independently; smaller windows stay small. An initial maximized window is restored before fitting. |
-| You close or hide a resizable main window | Records the last normal outer dimensions and whether the window was maximized. Closing while minimized keeps the last visible state. Dialogs, tool windows and transient overlays do not overwrite it. |
-| You reopen it | Restores the saved size, even above the first-use limit, or maximizes it again. A smaller monitor can limit the restored dimensions. The app still chooses its opening monitor. |
+| A main window opens and no size is saved | At 100% display scale, limits it to **1080 pixels wide and 1090 pixels high**. The limit grows with the scale, for example to 1890 × 1908 at 175%, and with the largest size you chose in the same app. Each axis is capped independently; smaller windows stay small. A window that opens maximized is restored first, unless you maximized a window of that app before. |
+| A dialog, fixed-size window or full-screen game opens for the first time | Keeps the size its app chose. Only a resizable dialog that is larger than the display becomes smaller. |
+| You resize, maximize or restore any window, including dialogs such as **Save as** | Records its normal outer dimensions and whether it is maximized. Windows you did not change do not affect what is saved. |
+| You reopen it | Restores the size you chose for that kind of window, even above the first-use limit, or maximizes it again. A dialog keeps its center. A smaller monitor can limit the restored dimensions. The app still chooses its opening monitor. |
 | You move or resize a window | Lets you drag across displays, then fits a straddling window to one display on release. The opening size cap does not permanently restrict manual resizing. |
 | You press **Print Screen** or **Win + Shift + S** | Leaves Windows Snipping Tool and its full-display selection overlays alone. |
 | You open **Start**, **Search** or another Windows panel | Leaves it alone, because Windows sizes these panels itself. File Explorer folder windows are handled like any other app window. |
 | An earlier version left Start or Search clipped | Repairs them when it starts by restarting only their two Windows processes. If they still do not work after 30 seconds, it asks whether to restart Windows Explorer. Explorer restarts only if you choose **Yes**. |
 
-Sizes are measured in **physical pixels**, not scaled desktop units. When several windows share the same application and window class, the last one closed wins. Size memory is not per document. WindowSFix cannot recover sizes from before it started observing a window.
+Sizes are stored **at 100% scale** and adapted to the display, so a window shows the same content on every monitor. Many apps use one window class for everything. WindowSFix tells their windows apart by the size at which the app opens them, and recognizes dialogs by their title. Closing a small prompt therefore does not shrink the main window. If an app restores its own size, WindowSFix leaves it alone. Size memory is not per document. WindowSFix cannot recover sizes from before it started observing a window.
 
 The portable app stores preferences in `WindowSFix.state.json` beside the executable. Keep it in a writable folder; otherwise the history lasts only for the session. To reset the history, exit WindowSFix, remove that preferences file, and restart it.
 
@@ -40,7 +41,7 @@ The portable app stores preferences in `WindowSFix.state.json` beside the execut
 
 - Windows desktop, tested on Windows 11 x64. The ARM64 build targets Windows on Arm. [Validation details](VALIDATION.md) distinguish physical tests from automated builds.
 - Window notifications are asynchronous. A window may appear briefly in its original position. Apps with their own placement rules may resist correction. WindowSFix does not keep forcing a size indefinitely.
-- The local history contains a hash of the process name and window class, width, height and a maximized flag. No document titles, paths or screen contents are saved. The app does not record keystrokes or send telemetry.
+- The local history contains a hash of the process name and window class (for dialogs, also of the title), the size at which the app opens each kind of window, the size you chose and a maximized flag. Names and titles are not stored as text. No paths or screen contents are saved. The app does not record keystrokes or send telemetry.
 
 ### Administrator apps
 

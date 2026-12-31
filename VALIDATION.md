@@ -9,9 +9,26 @@ Run `dotnet run --project tests/PlacementTests.csproj -c Release` with the .NET 
 - 12 capture-policy checks cover the Windows 11 clip overlay styles, capture host names, case differences and ordinary windows that should not match.
 - 20 shell-panel checks cover Start, Search and other Windows panels, File Explorer and ordinary windows that must stay managed, and telling a clipped panel from an intact one.
 - 6 split-window checks cover which windows may move when WindowSFix starts.
-- Size-memory checks cover larger and smaller saved windows, fitting a saved size on a different monitor, stable application identity, dialog exclusions, file reload and recovery from a truncated preferences file.
+- 7 display-scale checks cover the first-use limit, saved sizes and dialogs at 100% and 175%. 4 fixed-size window checks cover windows that may move but must not be cut, including a full-screen game.
+- Size-memory checks cover larger and smaller saved windows, separate sizes for windows of the same class, dialogs recognized by title, apps that restore their own size, fitting a saved size on a different monitor, stable application identity, file reload, preferences from 1.1.0 and recovery from damaged preferences files.
 
 The [Windows workflow](https://github.com/tiadiff/WindowSFix/actions/workflows/ci.yml) runs these checks and builds the standalone x64 and ARM64 packages. It does not sign releases or automate a user's desktop.
+
+## Window sizes in 1.1.1
+
+Version 1.1.0 kept one physical size for each window class. On the test system, closing a 420 × 260 window made another window of the same class open at 420 × 260 instead of 1000 × 800. A window closed at 700 × 420 at 100% scale reopened at 700 × 420 at 175%, and a fixed-size window of 1400 × 1200 was cut to 1080 × 1090.
+
+Version 1.1.1 was checked with plain Win32 windows on the primary and right displays listed below:
+
+- Two windows of the same class opened at their own sizes. Only the one that had been resized reopened at the new size.
+- A window resized to 700 × 420 at 100% scale reopened at 1225 × 735 at 175%. Moving a window to a display with another scale did not count as resizing it.
+- A fixed-size window, an owned dialog of 2400 × 2000 and a borderless full-screen window kept their sizes.
+- A dialog of a test app reopened at the chosen 1500 × 1100 with the same center. The Windows **Save as** dialog reopened at the chosen 2100 × 1400, also after Windows had reduced it to 1080 × 800 on a 100% display.
+- New main windows were limited to 1890 × 1908 at 175% and 1080 × 1090 at 100%. An app minimum of 1300 pixels was respected without repeated movement.
+- Maximized, restored, hidden and reused windows, and windows that were open before WindowSFix started, behaved as described in the README.
+- Character Map, System Information and About Windows opened at the same size with and without WindowSFix. Start and Search kept their sizes.
+
+Most checks changed the window and raised the events Windows sends for a drag. One used the resize loop of Windows itself, driven by keyboard messages, and one resized a window from its own code while it captured the mouse, as apps with a custom frame do. A physical mouse was not used. A size set by the app itself was not saved. These checks used isolated preferences.
 
 ## Size memory in 1.1.0
 
@@ -52,8 +69,8 @@ The native selection UI was launched with and without WindowSFix. All **28** sam
 ### Repeat on your setup
 
 1. Start with two displays at different scaling factors. Note each monitor's position and work area.
-2. Open a resizable app with no saved size near the seam. Check that it fits one work area without exceeding 1080 × 1090 physical pixels.
-3. Resize manually above the first-use cap, close, and reopen. Check that the larger size returns. Repeat while maximized, then restore down to check the normal size. Drag partway across the seam and release; the window should now be on one display.
+2. Open a resizable app with no saved size near the seam. Check that it fits one work area without exceeding 1080 × 1090 pixels at 100% scale, or 1890 × 1908 at 175%.
+3. Resize manually above the first-use cap, close, and reopen. Check that the larger size returns. Do the same with a **Save as** dialog of that app; each window should keep its own size. Repeat while maximized, then restore down to check the normal size. Drag partway across the seam and release; the window should now be on one display.
 4. Press **Print Screen** (if mapped to Snipping Tool) or **Win + Shift + S**. Check that every monitor is covered at its own scale. Press **Esc** to cancel, or select a small non-sensitive region to verify the resulting capture yourself.
 5. Open **Start** and **Search**. Check that both open next to the taskbar at their usual size.
 6. Exit WindowSFix from the tray and repeat the affected step for comparison.

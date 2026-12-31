@@ -15,12 +15,14 @@ internal static class WindowPolicy
     private static readonly string SystemApps = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SystemApps") + Path.DirectorySeparatorChar;
 
-    // Only ordinary, resizable top-level windows own a size preference.
-    // A file picker, splash or palette must not overwrite the main window.
-    internal static bool CanRemember(uint style, uint extendedStyle, bool owned, string windowClass) =>
-        !owned && (style & WS_THICKFRAME) != 0 &&
-        (extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == 0 &&
-        windowClass != "#32770";
+    // Every window the user can resize has a size preference, dialogs included.
+    internal static bool CanRemember(uint style, uint extendedStyle) =>
+        (style & WS_THICKFRAME) != 0 && (extendedStyle & WS_EX_NOACTIVATE) == 0;
+
+    // A file picker, palette or options window is sized by its app for its
+    // content. It has no first-use limit and must not affect the main window.
+    internal static bool IsDialog(uint extendedStyle, bool owned, string windowClass) =>
+        owned || (extendedStyle & WS_EX_TOOLWINDOW) != 0 || windowClass == "#32770";
 
     // Exclude these hosts even during CREATE, before their final window styles
     // are known. Screen selection surfaces must match the actual display.

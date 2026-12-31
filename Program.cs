@@ -84,7 +84,7 @@ internal static class Program
             TextAlign = ContentAlignment.MiddleLeft
         });
         menu.Items.Add(new ToolStripLabel(
-            $"First use: {WindowPlacement.MaxWidth} × {WindowPlacement.MaxHeight} px max")
+            $"First use: up to {WindowPlacement.MaxWidth} × {WindowPlacement.MaxHeight} at 100% scale")
         {
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(0, 0, 0, 4)
@@ -101,11 +101,23 @@ internal sealed class WindowWatcher : IDisposable
     // The opening cap must not become a permanent size restriction.
     private const int OpeningMs = 1800;
 
-    private sealed class State(string? key, SavedWindow? saved, bool opening)
+    private sealed class State(WindowIdentity identity, bool opening)
     {
-        public readonly string? Key = key;
-        public readonly SavedWindow? Saved = saved;
-        public SavedWindow? LastVisible;
+        public readonly string? Key = identity.Key;
+        public readonly bool Dialog = identity.Dialog;
+
+        // The size the app chose. Empty if the window predates WindowSFix.
+        public SavedWindow Opened;
+
+        // The size to restore for a known kind of window, or the limit for an
+        // unknown one. Both stay null if only the app may decide the size.
+        public SavedWindow? Saved, Limit;
+
+        // The state when opening ended, to recognize what the user changed.
+        public SavedWindow? Initial;
+        public SavedWindow? LastVisible, DragStart;
+        public bool Resized, Hidden, KeepSize;
+
         public bool FirstDisplay = opening;
         public bool Settled;
         public bool Moving;
@@ -119,10 +131,10 @@ internal sealed class WindowWatcher : IDisposable
         public void Minimized()
         {
             // A window started minimized opens on its first restore.
-            FirstDisplay = Opening && !Settled;
-            LimitUntil = 0;
+            bool reopens = Opening && !Settled;
+            EndOpening();
+            FirstDisplay = reopens;
             CheckAt = 0;
-            Requests = 0;
             Moving = false;
         }
 
@@ -131,6 +143,7 @@ internal sealed class WindowWatcher : IDisposable
             FirstDisplay = false;
             LimitUntil = 0;
             Requests = 0;
+            Initial ??= LastVisible;
         }
 
         public void Observe(nint hwnd)
@@ -145,9 +158,26 @@ internal sealed class WindowWatcher : IDisposable
                 EndOpening();
             LastVisible = current;
         }
+
+        // An app can keep a hidden window and show it again for something else.
+        public bool IsReused(SavedWindow? shown) =>
+            Hidden && shown is { } now && LastVisible is { } last && !now.SameSize(last);
+
+        // Moving to a display with another scale is not a new size.
+        public void EndDrag(nint hwnd)
+        {
+            Observe(hwnd);
+            if (DragStart is { } before && LastVisible is { } after && !before.SameSize(after))
+            {
+                Resized = true;
+                KeepSize = false;
+            }
+            DragStart = null;
+        }
     }
 
-    private readonly WindowHistory history = new(Path.Combine(AppContext.BaseDirectory, "WindowSFix.state.json"));
+    private readonly WindowHistory history =
+        new(Path.Combine(AppContext.BaseDirectory, "WindowSFix.state.json"), PrimaryScale());
     private readonly Dictionary<nint, State> windows = new();
     private readonly List<nint> hooks = new();
     private readonly WinEventProc onEvent;
@@ -166,18 +196,20 @@ internal sealed class WindowWatcher : IDisposable
         Subscribe(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED);
         Subscribe(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND);
         Subscribe(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
+        Subscribe(EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTUREEND);
 
-        // Observe already open windows so closing one also saves its size.
+        // Observe already open windows so that resizing one is also remembered.
         // Leave them alone unless they are split between displays, for example
         // because an app started earlier at sign-in.
         Rectangle[] displays = Screen.AllScreens.Select(screen => screen.Bounds).ToArray();
         EnumWindows((hwnd, _) =>
         {
             if (IsWindowVisible(hwnd) && !IsCloaked(hwnd) &&
-                IsAppWindow(hwnd, out string? key))
+                IsAppWindow(hwnd, out WindowIdentity identity))
             {
-                var existing = new State(key, null, opening: false);
+                var existing = new State(identity, opening: false);
                 existing.Observe(hwnd);
+                existing.Initial = existing.LastVisible;
                 windows.TryAdd(hwnd, existing);
                 if (WindowPlacement.SpansDisplays(VisibleFrame(hwnd), displays))
                     Check(hwnd, existing);
@@ -201,39 +233,48 @@ internal sealed class WindowWatcher : IDisposable
         if (hwnd == 0 || obj != OBJID_WINDOW || child != CHILDID_SELF)
             return;
 
+        if (kind is EVENT_SYSTEM_CAPTURESTART or EVENT_SYSTEM_CAPTUREEND)
+        {
+            // Some apps draw their own frame and resize it while they capture the
+            // mouse, without MOVESIZE events. The capture can be in a child window.
+            nint root = RootWindow(hwnd);
+            if (!windows.TryGetValue(root, out var captured) || captured.Moving)
+                return;
+            if (kind == EVENT_SYSTEM_CAPTURESTART)
+            {
+                captured.DragStart = captured.LastVisible;
+                return;
+            }
+            captured.EndDrag(root);
+            if (captured.Resized)
+                Schedule(captured, Environment.TickCount64 + 150);
+            return;
+        }
+
         if (kind is EVENT_OBJECT_HIDE or EVENT_OBJECT_DESTROY)
         {
             // WinEvents arrive asynchronously. The handle can already be invalid
-            // on DESTROY, so commit the last observed non-minimized size once.
-            if (windows.Remove(hwnd, out var closed) && closed.Key is { } key &&
-                closed.LastVisible is { } last)
-                history.Remember(key, last);
+            // on DESTROY, so use the last observed non-minimized size.
+            if (!windows.TryGetValue(hwnd, out var closed))
+                return;
+            Remember(closed);
+            closed.Hidden = true;
+            if (kind == EVENT_OBJECT_DESTROY)
+                windows.Remove(hwnd);
             return;
         }
 
         if (kind is EVENT_OBJECT_CREATE or EVENT_OBJECT_SHOW)
         {
-            if (windows.TryGetValue(hwnd, out var tracked))
-            {
-                if (tracked.FirstDisplay)
-                    Check(hwnd, tracked);
+            // Never touch a hidden window. Its app may still be preparing it, and
+            // the size at which it appears identifies the kind of window.
+            if (!IsWindowVisible(hwnd) || !IsAppWindow(hwnd, out WindowIdentity identity))
                 return;
-            }
-            if (!IsAppWindow(hwnd, out string? key))
-                return;
-
-            SavedWindow? saved = history.Find(key);
-            // Fit a window before SHOW when possible, without making it visible.
-            if (kind == EVENT_OBJECT_CREATE && !IsWindowVisible(hwnd))
-            {
-                if (saved is not { Maximized: true } && !IsIconic(hwnd) && !IsZoomed(hwnd) && !IsCloaked(hwnd))
-                    Fit(hwnd, opening: true, saved);
-                return;
-            }
-
-            var opening = new State(key, saved, opening: true);
-            windows[hwnd] = opening;
-            Check(hwnd, opening);
+            if (!windows.TryGetValue(hwnd, out var shown) || shown.Key != identity.Key ||
+                shown.IsReused(ReadSize(hwnd)))
+                windows[hwnd] = shown = new State(identity, opening: true);
+            shown.Hidden = false;
+            Check(hwnd, shown);
             return;
         }
 
@@ -241,9 +282,10 @@ internal sealed class WindowWatcher : IDisposable
         {
             // Also handle a previously untracked window dragged into view.
             if (kind is not (EVENT_SYSTEM_MOVESIZESTART or EVENT_SYSTEM_MOVESIZEEND) ||
-                !IsAppWindow(hwnd, out string? key))
+                !IsAppWindow(hwnd, out WindowIdentity identity))
                 return;
-            windows[hwnd] = state = new State(key, null, opening: false);
+            windows[hwnd] = state = new State(identity, opening: false);
+            state.Observe(hwnd);
         }
 
         switch (kind)
@@ -252,10 +294,12 @@ internal sealed class WindowWatcher : IDisposable
                 state.Moving = true;
                 state.CheckAt = 0;
                 state.EndOpening();
+                state.DragStart = state.LastVisible;
                 break;
             case EVENT_SYSTEM_MOVESIZEEND:
                 state.Moving = false;
                 state.EndOpening();
+                state.EndDrag(hwnd);
                 Check(hwnd, state);
                 break;
             case EVENT_SYSTEM_MINIMIZESTART:
@@ -314,16 +358,28 @@ internal sealed class WindowWatcher : IDisposable
         {
             state.LimitUntil = now + OpeningMs;
             state.FirstDisplay = false;
+            if (state.Key is { } key && state.LastVisible is { } opened)
+            {
+                state.Opened = opened;
+                state.Saved = history.Find(key, opened, state.Dialog);
+                state.Limit = state.Dialog ? null : history.Limit(key);
+            }
         }
 
         // Catch late changes during startup, then stop fighting apps that
         // continually reset their own geometry.
         if (now - state.LastRequest > 2000)
             state.Requests = 0;
-        if (!state.Opening && state.Requests >= 4)
-            return;
+        if (state.Requests >= 4)
+        {
+            if (!state.Opening)
+                return;
+            // The app insists on its size, for example a minimum. Accept it and
+            // only keep the window on one display.
+            state.KeepSize = true;
+        }
 
-        bool requested = Fit(hwnd, state.Opening, state.Saved);
+        bool requested = Fit(hwnd, state.Opening, state.Saved, state.Limit, state.KeepSize, state.Dialog);
         state.Settled = !requested;
         if (requested)
         {
@@ -340,8 +396,26 @@ internal sealed class WindowWatcher : IDisposable
         {
             Schedule(state, Math.Min(state.LimitUntil, now + 250));
         }
-        else if (!requested || now >= state.LimitUntil + 400)
-            state.LimitUntil = 0;
+        else if (state.LimitUntil != 0 && (!requested || now >= state.LimitUntil + 400))
+            state.EndOpening();
+
+        if (!requested && !state.Opening)
+            Remember(state);
+    }
+
+    // Keep only what the user chose. A window closed as its app opened it, or
+    // resized by its app, says nothing about the size the user wants.
+    private void Remember(State state)
+    {
+        if (state.Key is not { } key || state.LastVisible is not { } last)
+            return;
+        bool toggled = state.Initial is { } initial && initial.Maximized != last.Maximized;
+        if (!state.Resized && !toggled)
+            return;
+
+        history.Remember(key, state.Opened, last);
+        state.Resized = false;
+        state.Initial = last;
     }
 
     public void Dispose()

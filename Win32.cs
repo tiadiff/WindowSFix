@@ -8,11 +8,14 @@ using System.Text;
 
 namespace WindowSFix;
 
+// The key is null if the user cannot resize the window.
+internal readonly record struct WindowIdentity(string? Key, bool Dialog);
+
 internal static class Win32
 {
-    internal static bool IsAppWindow(nint hwnd, out string? key, bool identify = true)
+    internal static bool IsAppWindow(nint hwnd, out WindowIdentity identity, bool identify = true)
     {
-        key = null;
+        identity = default;
         if (GetAncestor(hwnd, GA_ROOT) != hwnd || hwnd == GetShellWindow())
             return false;
 
@@ -48,8 +51,14 @@ internal static class Win32
             if (WindowPolicy.IsCaptureHost(processName) ||
                 WindowPolicy.IsShellSurface(processName, ImagePath(pid), windowClass, style))
                 return false;
-            if (identify && WindowPolicy.CanRemember(style, extra, GetWindow(hwnd, GW_OWNER) != 0, windowClass))
-                key = WindowHistory.Key(processName, windowClass);
+            if (identify)
+            {
+                bool dialog = WindowPolicy.IsDialog(extra, GetWindow(hwnd, GW_OWNER) != 0, windowClass);
+                string? key = WindowPolicy.CanRemember(style, extra)
+                    ? WindowHistory.Key(processName, windowClass, dialog ? Title(hwnd) : null)
+                    : null;
+                identity = new WindowIdentity(key, dialog);
+            }
             return true;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception)
@@ -59,16 +68,27 @@ internal static class Win32
         }
     }
 
+    internal static nint RootWindow(nint hwnd) => GetAncestor(hwnd, GA_ROOT);
+
+    private static string Title(nint hwnd)
+    {
+        var title = new StringBuilder(256);
+        GetWindowTextW(hwnd, title, title.Capacity);
+        return title.ToString();
+    }
+
     internal static bool IsCloaked(nint hwnd) =>
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out uint flags, sizeof(uint)) == 0 && flags != 0;
 
+    // Returns pixels at 100% scale, to compare and store sizes across displays.
     internal static SavedWindow? ReadSize(nint hwnd)
     {
-        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd))
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd) ||
+            !GetWindowRect(hwnd, out Rect normal))
             return null;
 
+        double scale = DisplayScale(MonitorFromRect(ref normal, MONITOR_DEFAULTTONEAREST));
         bool maximized = IsZoomed(hwnd);
-        Rect normal;
         if (maximized)
         {
             var placement = new Placement { Length = Marshal.SizeOf<Placement>() };
@@ -76,16 +96,26 @@ internal static class Win32
                 return null;
             normal = placement.Normal;
         }
-        else if (!GetWindowRect(hwnd, out normal))
-            return null;
 
-        var size = new SavedWindow(normal.Right - normal.Left, normal.Bottom - normal.Top, maximized);
+        var size = new SavedWindow(normal.Right - normal.Left, normal.Bottom - normal.Top, maximized)
+            .Scaled(1 / scale);
         return size.IsValid() ? size : null;
     }
 
-    // PerMonitorV2 keeps outer window bounds in physical pixels. Do not
-    // convert them using the primary monitor's DPI.
-    internal static bool Fit(nint hwnd, bool opening, SavedWindow? saved = null)
+    private static double DisplayScale(nint monitor) =>
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 && dpi != 0 ? dpi / 96.0 : 1;
+
+    // The primary display always contains the origin.
+    internal static double PrimaryScale()
+    {
+        var origin = new Rect { Right = 1, Bottom = 1 };
+        return DisplayScale(MonitorFromRect(ref origin, MONITOR_DEFAULTTONEAREST));
+    }
+
+    // PerMonitorV2 keeps outer window bounds in physical pixels. The saved size and
+    // the limit are at 100% scale and follow the display where the window opens.
+    internal static bool Fit(nint hwnd, bool opening, SavedWindow? saved = null,
+        SavedWindow? limit = null, bool keepSize = false, bool centered = false)
     {
         // A delayed retry must not resize a repurposed window or a recycled HWND.
         if (!IsAppWindow(hwnd, out _, identify: false) || IsIconic(hwnd))
@@ -95,7 +125,8 @@ internal static class Win32
         {
             if (maximize)
                 return UpdateNormalSizeWhileMaximized(hwnd, saved!.Value);
-            return opening && IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+            bool restore = opening && (saved != null || limit is { Maximized: false });
+            return restore && IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
         }
 
         if (!GetWindowRect(hwnd, out Rect source))
@@ -112,15 +143,25 @@ internal static class Win32
             return false;
         Rectangle bounds = info.Bounds.ToRectangle();
         Rectangle work = info.Work.ToRectangle();
-        Rectangle target = WindowPlacement.Calculate(window, bounds, work, opening, saved);
+        double scale = DisplayScale(monitor);
+        // Do not correct a difference that comes only from rounding.
+        if (saved is { } known &&
+            known.SameSize(new SavedWindow(window.Width, window.Height, false).Scaled(1 / scale)))
+            saved = limit = null;
+        // Cutting a window that the user cannot resize would hide content for good.
+        bool resizable = !keepSize && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0;
+        Rectangle target = WindowPlacement.Calculate(window, bounds, work, opening,
+            saved?.Scaled(scale), limit?.Scaled(scale), resizable, centered);
         // Applying the normal size and SW_SHOWMAXIMIZED in one asynchronous
         // request can leave a zoomed frame at normal dimensions. First confirm
         // the resize on a later event, then ask Windows to maximize it.
         if (window == target)
             return maximize && IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_SHOWMAXIMIZED);
 
-        const uint flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER |
-                           SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+        // Let the app see the request, so its own minimum size still applies.
+        uint flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+        if (window.Size == target.Size)
+            flags |= SWP_NOSIZE;
         return SetWindowPos(hwnd, 0, target.X, target.Y, target.Width, target.Height, flags);
     }
 
@@ -140,8 +181,10 @@ internal static class Win32
         Rectangle monitor = info.Bounds.ToRectangle();
         var workspace = new Rectangle(monitor.Location, info.Work.ToRectangle().Size);
         Rectangle normal = placement.Normal.ToRectangle();
-        Rectangle target = WindowPlacement.Calculate(normal, monitor, workspace, true, saved);
-        if (target == normal)
+        double scale = DisplayScale(handle);
+        Rectangle target = WindowPlacement.Calculate(normal, monitor, workspace, true, saved.Scaled(scale));
+        if (target == normal ||
+            saved.SameSize(new SavedWindow(normal.Width, normal.Height, true).Scaled(1 / scale)))
             return false;
 
         placement.Normal = new Rect
@@ -214,6 +257,7 @@ internal static class Win32
         EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003,
         EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_OBJECT_UNCLOAKED = 0x8018,
         EVENT_SYSTEM_MOVESIZESTART = 0x000A, EVENT_SYSTEM_MOVESIZEEND = 0x000B,
+        EVENT_SYSTEM_CAPTURESTART = 0x0008, EVENT_SYSTEM_CAPTUREEND = 0x0009,
         EVENT_SYSTEM_MINIMIZESTART = 0x0016, EVENT_SYSTEM_MINIMIZEEND = 0x0017;
     internal const int OBJID_WINDOW = 0, CHILDID_SELF = 0;
     internal const uint WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
@@ -223,11 +267,12 @@ internal static class Win32
     private const uint GA_ROOT = 2, DWMWA_CLOAKED = 14, MONITOR_DEFAULTTONEAREST = 2;
     private const uint DWMWA_EXTENDED_FRAME_BOUNDS = 9, MSGFLT_ADD = 1;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int MDT_EFFECTIVE_DPI = 0;
     private const uint WS_CHILD = 0x40000000, WS_CAPTION = 0x00C00000,
         WS_THICKFRAME = 0x00040000, WS_SYSMENU = 0x00080000,
         WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_APPWINDOW = 0x00040000;
-    private const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010,
-        SWP_NOOWNERZORDER = 0x0200, SWP_NOSENDCHANGING = 0x0400, SWP_ASYNCWINDOWPOS = 0x4000;
+    private const uint SWP_NOSIZE = 0x0001, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010,
+        SWP_NOOWNERZORDER = 0x0200, SWP_ASYNCWINDOWPOS = 0x4000;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect
@@ -296,6 +341,9 @@ internal static class Win32
     private static extern int GetClassNameW(nint hwnd, StringBuilder name, int count);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetWindowTextW(nint hwnd, StringBuilder title, int count);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint FindWindowExW(nint parent, nint after, string? windowClass, string? title);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -333,6 +381,9 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(nint hwnd, int command);
