@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using WindowSFix;
 
 // Test the same placement policy used by the Win32 event handler, without
@@ -71,3 +72,71 @@ foreach (var host in new[] { "SnippingTool", "SNIPPINGTOOL", "ScreenClippingHost
 if (WindowPolicy.IsCaptureHost("SnippingToolbox") || WindowPolicy.IsCaptureHost("notepad"))
     throw new Exception("Do not exclude normal applications by partial name.");
 Console.WriteLine("All 12 capture policy cases passed.");
+
+var large = new SavedWindow(1840, 1320, false);
+var compact = new SavedWindow(670, 540, false);
+var zoomed = new SavedWindow(1520, 1300, true);
+
+void CheckRestore(Rectangle input, Rectangle expected, Rectangle monitor, Rectangle area, SavedWindow saved)
+{
+    var actual = WindowPlacement.Calculate(input, monitor, area, true, saved);
+    if (actual != expected || !area.Contains(actual))
+        throw new Exception($"Cannot restore {saved}: expected {expected}, got {actual}.");
+}
+
+CheckRestore(new(230, 500, 830, 620), new(230, 500, 1840, 1320), primary, desktop, large);
+CheckRestore(new(450, 510, 2400, 1550), new(450, 510, 670, 540), primary, desktop, compact);
+CheckRestore(new(3500, 1900, 730, 520), new(2000, 1156, 1840, 1320), primary, desktop, large);
+CheckRestore(new(-815, 825, 750, 960), new(-1080, 825, 1080, 1320), left, left, large);
+CheckRestore(new(4020, 1590, 920, 900), new(3840, 1069, 1080, 1300), right, right, zoomed);
+CheckRestore(new(100, 100, 1760, 1640), new(100, 100, 1080, 1090), primary, desktop, new(0, 800, false));
+var manual = new Rectangle(350, 210, 2050, 1420);
+if (WindowPlacement.Calculate(manual, primary, desktop, false, compact) != manual)
+    throw new Exception("A saved size must not override a later manual resize.");
+
+if (!WindowPolicy.CanRemember(0x14CF0000, 0x100, false, "AppWindow") ||
+    WindowPolicy.CanRemember(0x14CF0000, 0x100, true, "ChildDialog") ||
+    WindowPolicy.CanRemember(0x14CF0000, 0x100, false, "#32770") ||
+    WindowPolicy.CanRemember(0x14CF0000, 0x08000000, false, "NoActivate") ||
+    WindowPolicy.CanRemember(0x14CF0000, 0x80, false, "Palette") ||
+    WindowPolicy.CanRemember(0x14C00000, 0, false, "FixedSize"))
+    throw new Exception("Dialogs and fixed-size or tool windows must not share a main-window preference.");
+
+string key = WindowHistory.Key("Example", "WindowsForms10.Window.8.app.0.1234_r1_ad1");
+string nextSession = WindowHistory.Key("EXAMPLE", "WindowsForms10.Window.8.app.0.abcd_r8_ad1");
+if (key != nextSession || key == WindowHistory.Key("Other", "WindowsForms10.Window.8.app.0.abcd") ||
+    key == WindowHistory.Key("Example", "OtherClass") ||
+    WindowHistory.Key("WpfApp", "HwndWrapper[app;;123]") != WindowHistory.Key("WpfApp", "HwndWrapper[app;;abc]"))
+    throw new Exception("Window identity must be stable across sessions and specific to each application.");
+
+string path = Path.Combine(AppContext.BaseDirectory, $"test-history-{Guid.NewGuid():N}.json");
+try
+{
+    var history = new WindowHistory(path);
+    if (history.Find(key) != null)
+        throw new Exception("A first launch must not have a remembered size.");
+    history.Remember(key, large);
+    history.Remember(key, new SavedWindow(0, 0, false));
+    if (new WindowHistory(path).Find(nextSession) != large)
+        throw new Exception("A saved size was lost or overwritten by an invalid size.");
+    string other = WindowHistory.Key("Example", "AnotherWindow");
+    history.Remember(other, compact);
+    history.Remember(key, zoomed);
+    var reloaded = new WindowHistory(path);
+    if (reloaded.Find(key) != zoomed || reloaded.Find(other) != compact ||
+        File.ReadAllText(path).Contains("Example") || File.Exists(path + ".tmp"))
+        throw new Exception("Saved records did not survive relaunch or included application names.");
+    File.WriteAllText(path, "{truncated");
+    var recovered = new WindowHistory(path);
+    if (recovered.Find(key) != null)
+        throw new Exception("Invalid history must be ignored.");
+    recovered.Remember(key, large);
+    if (new WindowHistory(path).Find(key) != large)
+        throw new Exception("Could not write valid preferences after an interrupted file.");
+}
+finally
+{
+    File.Delete(path);
+    File.Delete(path + ".tmp");
+}
+Console.WriteLine("Size restoration, application identity, persistence and recovery checks passed.");

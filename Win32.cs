@@ -9,8 +9,9 @@ namespace WindowSFix;
 
 internal static class Win32
 {
-    internal static bool IsAppWindow(nint hwnd)
+    internal static bool IsAppWindow(nint hwnd, out string? key, bool identify = true)
     {
+        key = null;
         if (GetAncestor(hwnd, GA_ROOT) != hwnd || hwnd == GetShellWindow())
             return false;
 
@@ -31,7 +32,8 @@ internal static class Win32
         var name = new StringBuilder(256);
         if (GetClassNameW(hwnd, name, name.Capacity) == 0)
             return false;
-        if (name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or
+        string windowClass = name.ToString();
+        if (windowClass is "Progman" or "WorkerW" or "Shell_TrayWnd" or
             "Shell_SecondaryTrayWnd" or "#32768" or "#32769" or "tooltips_class32" or
             "SysShadow" or "ComboLBox" or "IME" or "MSCTFIME UI" or "MultitaskingViewFrame")
             return false;
@@ -41,7 +43,12 @@ internal static class Win32
         try
         {
             using var owner = Process.GetProcessById(pid);
-            return !WindowPolicy.IsCaptureHost(owner.ProcessName);
+            string processName = owner.ProcessName;
+            if (WindowPolicy.IsCaptureHost(processName))
+                return false;
+            if (identify && WindowPolicy.CanRemember(style, extra, GetWindow(hwnd, GW_OWNER) != 0, windowClass))
+                key = WindowHistory.Key(processName, windowClass);
+            return true;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception)
         {
@@ -53,15 +60,41 @@ internal static class Win32
     internal static bool IsCloaked(nint hwnd) =>
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out uint flags, sizeof(uint)) == 0 && flags != 0;
 
+    internal static SavedWindow? ReadSize(nint hwnd)
+    {
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd))
+            return null;
+
+        bool maximized = IsZoomed(hwnd);
+        Rect normal;
+        if (maximized)
+        {
+            var placement = new Placement { Length = Marshal.SizeOf<Placement>() };
+            if (!GetWindowPlacement(hwnd, ref placement))
+                return null;
+            normal = placement.Normal;
+        }
+        else if (!GetWindowRect(hwnd, out normal))
+            return null;
+
+        var size = new SavedWindow(normal.Right - normal.Left, normal.Bottom - normal.Top, maximized);
+        return size.IsValid() ? size : null;
+    }
+
     // PerMonitorV2 keeps outer window bounds in physical pixels. Do not
     // convert them using the primary monitor's DPI.
-    internal static bool Fit(nint hwnd, bool opening)
+    internal static bool Fit(nint hwnd, bool opening, SavedWindow? saved = null)
     {
         // A delayed retry must not resize a repurposed window or a recycled HWND.
-        if (!IsAppWindow(hwnd))
+        if (!IsAppWindow(hwnd, out _, identify: false) || IsIconic(hwnd))
             return false;
+        bool maximize = opening && saved is { Maximized: true };
         if (IsZoomed(hwnd))
-            return opening && ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+        {
+            if (maximize)
+                return UpdateNormalSizeWhileMaximized(hwnd, saved!.Value);
+            return opening && IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+        }
 
         if (!GetWindowRect(hwnd, out Rect source))
             return false;
@@ -75,14 +108,47 @@ internal static class Win32
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (monitor == 0 || !GetMonitorInfoW(monitor, ref info))
             return false;
-        Rectangle target = WindowPlacement.Calculate(window, info.Bounds.ToRectangle(),
-            info.Work.ToRectangle(), opening);
+        Rectangle bounds = info.Bounds.ToRectangle();
+        Rectangle work = info.Work.ToRectangle();
+        Rectangle target = WindowPlacement.Calculate(window, bounds, work, opening, saved);
+        // Applying the normal size and SW_SHOWMAXIMIZED in one asynchronous
+        // request can leave a zoomed frame at normal dimensions. First confirm
+        // the resize on a later event, then ask Windows to maximize it.
         if (window == target)
-            return false;
+            return maximize && IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_SHOWMAXIMIZED);
 
         const uint flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER |
                            SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
         return SetWindowPos(hwnd, 0, target.X, target.Y, target.Width, target.Height, flags);
+    }
+
+    private static bool UpdateNormalSizeWhileMaximized(nint hwnd, SavedWindow saved)
+    {
+        var placement = new Placement { Length = Marshal.SizeOf<Placement>() };
+        if (!GetWindowPlacement(hwnd, ref placement) || placement.ShowCommand != SW_SHOWMAXIMIZED ||
+            !IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out var source))
+            return false;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        nint handle = MonitorFromRect(ref source, MONITOR_DEFAULTTONEAREST);
+        if (handle == 0 || !GetMonitorInfoW(handle, ref info))
+            return false;
+
+        // WINDOWPLACEMENT uses workspace coordinates for ordinary app windows.
+        // Keep the normal size as well, so Restore Down also works correctly.
+        Rectangle monitor = info.Bounds.ToRectangle();
+        var workspace = new Rectangle(monitor.Location, info.Work.ToRectangle().Size);
+        Rectangle normal = placement.Normal.ToRectangle();
+        Rectangle target = WindowPlacement.Calculate(normal, monitor, workspace, true, saved);
+        if (target == normal)
+            return false;
+
+        placement.Normal = new Rect
+        {
+            Left = target.Left, Top = target.Top, Right = target.Right, Bottom = target.Bottom
+        };
+        placement.ShowCommand = SW_SHOWMAXIMIZED;
+        placement.Flags = WPF_ASYNCWINDOWPLACEMENT;
+        return SetWindowPlacement(hwnd, ref placement);
     }
 
     internal const uint EVENT_OBJECT_CREATE = 0x8000, EVENT_OBJECT_DESTROY = 0x8001,
@@ -93,6 +159,8 @@ internal static class Win32
     internal const int OBJID_WINDOW = 0, CHILDID_SELF = 0;
     internal const uint WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
     private const int GWL_STYLE = -16, GWL_EXSTYLE = -20, SW_SHOWNOACTIVATE = 4;
+    private const int SW_SHOWMAXIMIZED = 3;
+    private const uint GW_OWNER = 4, WPF_ASYNCWINDOWPLACEMENT = 4;
     private const uint GA_ROOT = 2, DWMWA_CLOAKED = 14, MONITOR_DEFAULTTONEAREST = 2;
     private const uint WS_CHILD = 0x40000000, WS_CAPTION = 0x00C00000,
         WS_THICKFRAME = 0x00040000, WS_SYSMENU = 0x00080000,
@@ -114,6 +182,20 @@ internal static class Win32
         public Rect Bounds, Work;
         public uint Flags;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Placement
+    {
+        public int Length;
+        public uint Flags, ShowCommand;
+        public int MinX, MinY, MaxX, MaxY;
+        public Rect Normal;
+    }
+
+    internal delegate bool EnumWindowProc(nint hwnd, nint parameter);
+
+    [DllImport("user32.dll")]
+    internal static extern bool EnumWindows(EnumWindowProc callback, nint parameter);
 
     internal delegate void WinEventProc(nint hook, uint kind, nint hwnd, int obj, int child,
         uint thread, uint eventTime);
@@ -138,6 +220,9 @@ internal static class Win32
     private static extern nint GetAncestor(nint hwnd, uint flags);
 
     [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hwnd, uint relation);
+
+    [DllImport("user32.dll")]
     private static extern nint GetShellWindow();
 
     [DllImport("user32.dll")]
@@ -154,6 +239,12 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowPlacement(nint hwnd, ref Placement placement);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPlacement(nint hwnd, ref Placement placement);
 
     [DllImport("user32.dll")]
     private static extern nint MonitorFromRect(ref Rect rect, uint flags);

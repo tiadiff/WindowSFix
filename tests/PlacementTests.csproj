@@ -7,5 +7,6 @@
   <ItemGroup>
     <Compile Include="../WindowPlacement.cs" Link="WindowPlacement.cs" />
     <Compile Include="../WindowPolicy.cs" Link="WindowPolicy.cs" />
+    <Compile Include="../WindowHistory.cs" Link="WindowHistory.cs" />
   </ItemGroup>
 </Project>

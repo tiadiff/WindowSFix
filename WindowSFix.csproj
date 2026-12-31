@@ -4,11 +4,11 @@
     <Title>WindowSFix</Title>
     <AssemblyTitle>WindowSFix - Multi-monitor window placement</AssemblyTitle>
     <Product>WindowSFix</Product>
-    <Description>Keep new Windows desktop windows on one monitor, even when displays use different scaling.</Description>
+    <Description>Remember window sizes and keep each window on one monitor across mixed-DPI displays.</Description>
     <Company>tiadiff</Company>
     <Authors>tiadiff</Authors>
     <Copyright>Copyright © 2026 tiadiff</Copyright>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RepositoryUrl>https://github.com/tiadiff/WindowSFix</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

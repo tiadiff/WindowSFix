@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WindowSFix — Keep new windows on one monitor in Windows 11</title>
-  <meta name="description" content="Stop Windows apps opening across two monitors with different DPI scaling. A portable tray utility for Windows x64 and ARM64, with a fixed 1080 × 1090 px opening limit.">
+  <meta name="description" content="Reopen Windows apps at the size you left them and keep them on one monitor, even with different DPI scaling. Portable tray utility for Windows x64 and ARM64.">
   <meta name="theme-color" content="#071326">
   <meta name="author" content="tiadiff">
   <link rel="canonical" href="https://tiadiff.github.io/WindowSFix/">
@@ -87,7 +87,7 @@
       <div>
         <h1>Two displays.<br>One <span>whole window.</span></h1>
         <p>When an app opens across monitors with different scaling, WindowSFix moves it onto the display it overlaps most. No changes to your Windows display settings.</p>
-        <p>New windows are limited to <strong>1080 × 1090 physical pixels</strong>. Resize or maximize them after opening as usual.</p>
+        <p>Resize or maximize a window, then close it. WindowSFix remembers that size next time. The <strong>1080 × 1090 pixel</strong> limit applies only when there is no saved size.</p>
         <div class="buttons">
           <a href="https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-x64.zip">Download x64</a>
           <a href="https://github.com/tiadiff/WindowSFix/releases/latest/download/WindowSFix-win-arm64.zip">Download ARM64</a>
@@ -108,13 +108,13 @@
           <li>Open an app. To stop the utility, right-click the tray icon and choose <strong>Exit WindowSFix</strong>.</li>
         </ol>
       </div>
-      <img src="assets/tray-menu.png" width="353" height="128" alt="Screenshot of the tray menu with the opening limit and Exit command.">
+      <img src="assets/tray-menu.png" width="348" height="164" alt="WindowSFix tray menu showing size memory, the first-use limit and Exit command.">
     </section>
     <section class="limits">
       <div>
         <h2>What to expect</h2>
         <p>WindowSFix reacts to Windows notifications. You may see an app's original position briefly. Protected windows and apps that force their own size may not respond.</p>
-        <p>Snipping Tool overlays are excluded. WindowSFix doesn't read screen pixels or collect telemetry. <a href="https://github.com/tiadiff/WindowSFix/blob/main/VALIDATION.md">See what was tested</a>.</p>
+        <p>Window sizes stay local, keyed by application and window type. Snipping Tool overlays are excluded. WindowSFix doesn't read screen pixels or collect telemetry. <a href="https://github.com/tiadiff/WindowSFix/blob/main/VALIDATION.md">See what was tested</a>.</p>
       </div>
       <div id="verify">
         <h2>Check the download</h2>

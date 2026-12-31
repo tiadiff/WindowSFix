@@ -1,4 +1,5 @@
 # Local installations, release bundles and build output
+WindowSFix.state.json*
 /.build/
 /artifacts/
 /dist/

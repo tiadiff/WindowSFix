@@ -6,6 +6,14 @@ internal static class WindowPolicy
 {
     private const uint WS_THICKFRAME = 0x00040000, WS_SYSMENU = 0x00080000;
     private const uint WS_EX_TOPMOST = 0x00000008, WS_EX_TOOLWINDOW = 0x00000080;
+    private const uint WS_EX_NOACTIVATE = 0x08000000;
+
+    // Only ordinary, resizable top-level windows own a size preference.
+    // A file picker, splash or palette must not overwrite the main window.
+    internal static bool CanRemember(uint style, uint extendedStyle, bool owned, string windowClass) =>
+        !owned && (style & WS_THICKFRAME) != 0 &&
+        (extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == 0 &&
+        windowClass != "#32770";
 
     // Exclude these hosts even during CREATE, before their final window styles
     // are known. Screen selection surfaces must match the actual display.
